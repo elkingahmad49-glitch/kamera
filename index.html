@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Absensi Kamera</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(135deg, #1e293b, #0f172a);
+    min-height: 100vh;
+    color: #f1f5f9;
+    padding: 16px;
+  }
+  .wrap {
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 22px;
+    text-align: center;
+    margin-bottom: 4px;
+  }
+  .sub {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 13px;
+    margin-bottom: 20px;
+  }
+  .card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  label {
+    display: block;
+    font-size: 13px;
+    color: #cbd5e1;
+    margin-bottom: 6px;
+  }
+  input[type=text] {
+    width: 100%;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid #475569;
+    background: #0f172a;
+    color: #f1f5f9;
+    font-size: 15px;
+    margin-bottom: 14px;
+  }
+  .video-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3/4;
+    background: #000;
+    border-radius: 14px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  video, canvas, #preview {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  canvas, #preview { display: none; }
+  .status {
+    font-size: 12px;
+    color: #94a3b8;
+    text-align: center;
+    margin-bottom: 12px;
+    min-height: 16px;
+  }
+  .btn-row { display: flex; gap: 10px; }
+  button {
+    flex: 1;
+    padding: 13px;
+    border-radius: 10px;
+    border: none;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-primary { background: #22c55e; color: #052e16; }
+  .btn-secondary { background: #334155; color: #f1f5f9; }
+  .btn-danger { background: #ef4444; color: #450a0a; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .history-item {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid #334155;
+  }
+  .history-item:last-child { border-bottom: none; }
+  .history-item img {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+  .history-info { flex: 1; min-width: 0; }
+  .history-name { font-weight: 600; font-size: 14px; }
+  .history-time { font-size: 12px; color: #94a3b8; }
+  .empty { text-align: center; color: #64748b; font-size: 13px; padding: 12px 0; }
+  .top-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .top-row h2 { font-size: 15px; margin: 0; }
+  .link-btn {
+    background: none; border: none; color: #f87171; font-size: 12px; flex: none; padding: 4px 8px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📋 Absensi Selfie</h1>
+  <div class="sub">Kamera depan otomatis aktif untuk verifikasi kehadiran</div>
+
+  <div class="card">
+    <label for="nama">Nama</label>
+    <input type="text" id="nama" placeholder="Masukkan nama kamu">
+
+    <div class="video-box">
+      <video id="video" autoplay playsinline muted></video>
+      <img id="preview" alt="preview">
+      <canvas id="canvas"></canvas>
+    </div>
+
+    <div class="status" id="status">Meminta izin kamera depan...</div>
+
+    <div class="btn-row" id="captureRow">
+      <button class="btn-primary" id="btnCapture" disabled>📸 Ambil Foto</button>
+    </div>
+    <div class="btn-row" id="confirmRow" style="display:none;">
+      <button class="btn-secondary" id="btnRetake">🔄 Ulangi</button>
+      <button class="btn-primary" id="btnSave">✅ Absen Sekarang</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="top-row">
+      <h2>Riwayat Absen</h2>
+      <button class="link-btn" id="btnClear">Hapus semua</button>
+    </div>
+    <div id="history"></div>
+  </div>
+</div>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const preview = document.getElementById('preview');
+const statusEl = document.getElementById('status');
+const btnCapture = document.getElementById('btnCapture');
+const btnRetake = document.getElementById('btnRetake');
+const btnSave = document.getElementById('btnSave');
+const captureRow = document.getElementById('captureRow');
+const confirmRow = document.getElementById('confirmRow');
+const namaInput = document.getElementById('nama');
+const historyEl = document.getElementById('history');
+const btnClear = document.getElementById('btnClear');
+
+let stream = null;
+let capturedDataUrl = null;
+const STORAGE_KEY = 'absensi_records';
+
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { exact: "user" } }, // paksa kamera depan
+      audio: false
+    });
+    video.srcObject = stream;
+    statusEl.textContent = 'Kamera depan siap. Posisikan wajahmu lalu ambil foto.';
+    btnCapture.disabled = false;
+  } catch (err) {
+    // fallback kalau facingMode exact:user gagal di device tertentu
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+        audio: false
+      });
+      video.srcObject = stream;
+      statusEl.textContent = 'Kamera depan siap. Posisikan wajahmu lalu ambil foto.';
+      btnCapture.disabled = false;
+    } catch (err2) {
+      statusEl.textContent = 'Gagal akses kamera: ' + err2.message + ' (pastikan buka via HTTPS dan izinkan akses kamera)';
+    }
+  }
+}
+
+btnCapture.addEventListener('click', () => {
+  const w = video.videoWidth;
+  const h = video.videoHeight;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  // mirror biar hasil foto sesuai apa yang dilihat di preview (efek cermin)
+  ctx.translate(w, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0, w, h);
+  capturedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+  preview.src = capturedDataUrl;
+  preview.style.display = 'block';
+  video.style.display = 'none';
+  captureRow.style.display = 'none';
+  confirmRow.style.display = 'flex';
+  statusEl.textContent = 'Cek fotonya, lalu konfirmasi absen.';
+});
+
+btnRetake.addEventListener('click', () => {
+  capturedDataUrl = null;
+  preview.style.display = 'none';
+  video.style.display = 'block';
+  captureRow.style.display = 'flex';
+  confirmRow.style.display = 'none';
+  statusEl.textContent = 'Posisikan wajahmu lalu ambil foto.';
+});
+
+btnSave.addEventListener('click', () => {
+  const nama = namaInput.value.trim();
+  if (!nama) {
+    alert('Isi nama dulu ya.');
+    return;
+  }
+  if (!capturedDataUrl) {
+    alert('Belum ada foto.');
+    return;
+  }
+  const records = getRecords();
+  records.unshift({
+    nama,
+    foto: capturedDataUrl,
+    waktu: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+  });
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  renderHistory();
+
+  // reset form buat absen berikutnya
+  namaInput.value = '';
+  capturedDataUrl = null;
+  preview.style.display = 'none';
+  video.style.display = 'block';
+  captureRow.style.display = 'flex';
+  confirmRow.style.display = 'none';
+  statusEl.textContent = '✅ Absen tersimpan! Posisikan wajah untuk absen berikutnya.';
+});
+
+btnClear.addEventListener('click', () => {
+  if (confirm('Hapus semua riwayat absen?')) {
+    localStorage.removeItem(STORAGE_KEY);
+    renderHistory();
+  }
+});
+
+function getRecords() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function renderHistory() {
+  const records = getRecords();
+  if (records.length === 0) {
+    historyEl.innerHTML = '<div class="empty">Belum ada absen tercatat.</div>';
+    return;
+  }
+  historyEl.innerHTML = records.map(r => `
+    <div class="history-item">
+      <img src="${r.foto}" alt="${r.nama}">
+      <div class="history-info">
+        <div class="history-name">${escapeHtml(r.nama)}</div>
+        <div class="history-time">${r.waktu}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+renderHistory();
+startCamera();
+</script>
+</body>
+</html>
